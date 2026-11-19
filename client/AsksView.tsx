@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useAgent, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useContext, useMemo, useState, type ReactNode } from "react";
+import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import {
   actOnAsk,
@@ -103,6 +103,18 @@ function MainAsks({ theme, compact, openAgent }: ViewProps) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const queue = useMemo(() => askQueue(asks.data?.asks ?? [], snoozed), [asks.data, snoozed]);
   const selected = FILTERS.find((item) => item.id === filter)!;
+  // While a row is open, keep rows where the human saw them: a re-rank must not move what they are about to tap.
+  const frozenOrder = useRef<string[]>([]);
+  const rowKey = (ask: Ask) => `${ask.workspaceId}/${ask.id}`;
+  const live = queue[filter];
+  let rows = live;
+  let reordered = false;
+  if (expanded === null) frozenOrder.current = live.map(rowKey);
+  else {
+    const position = new Map(frozenOrder.current.map((key, index) => [key, index]));
+    rows = [...live].sort((a, b) => (position.get(rowKey(a)) ?? 1e9) - (position.get(rowKey(b)) ?? 1e9));
+    reordered = rows.some((ask, index) => rowKey(ask) !== rowKey(live[index]!));
+  }
 
   if (asks.isPending) return <Message styles={styles} text="Loading asks…" />;
   if (asks.isError)
@@ -149,8 +161,9 @@ function MainAsks({ theme, compact, openAgent }: ViewProps) {
           </View>
         ) : (
           <View style={styles.queueList}>
-            {queue[filter].map((ask) => {
-              const key = `${ask.workspaceId}/${ask.id}`;
+            {reordered && <Text style={styles.queueDescription}>Order changed. Close the open ask to re-sort.</Text>}
+            {rows.map((ask) => {
+              const key = rowKey(ask);
               return (
                 <QueueRow
                   key={key}
@@ -526,7 +539,7 @@ function AskDetail({
   const bodyShown = !foldBody || bodyOpened;
   const mutation = useMutation({
     mutationFn: (input: { verb: "action" | "done" | "drop" | "reply"; actionId?: string }) =>
-      act({ workspaceId: ask.workspaceId, id: ask.id, note, ...input }),
+      act({ workspaceId: ask.workspaceId, id: ask.id, note, seen: ask.updatedAt, ...input }),
     onSuccess: ({ notified }) => {
       setNote("");
       if (!notified)
@@ -535,7 +548,10 @@ function AskDetail({
         });
       void queryClient.invalidateQueries({ queryKey: ["asks"] });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : String(error));
+      void queryClient.invalidateQueries({ queryKey: ["asks"] });
+    },
   });
   const startDiscussion = useRpc(discussAsk);
   const discussion = useMutation({

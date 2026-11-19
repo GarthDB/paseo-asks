@@ -204,6 +204,8 @@ export const actOnAsk = defineRpc({
     verb: z.enum(["action", "done", "drop", "reply"]),
     actionId: z.string().optional(),
     note: z.string().optional(),
+    /** The ask's updatedAt as the human saw it; a changed ask rejects the click. */
+    seen: z.string().optional(),
   }),
   output: z.object({ ask: AskSchema, notified: z.boolean() }),
 });

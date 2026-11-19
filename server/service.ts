@@ -181,8 +181,12 @@ export class AsksService {
     verb: "action" | "done" | "drop" | "reply";
     actionId?: string;
     note?: string;
+    seen?: string;
   }): Promise<{ ask: Ask; notified: boolean }> {
     const ask = this.require(input.workspaceId, input.id);
+    if (input.seen && input.seen !== ask.updatedAt) {
+      throw new Error(`${ask.id} changed since you opened it. Nothing was sent. Review the update and choose again.`);
+    }
     const note = input.note?.trim() || undefined;
     const at = new Date().toISOString();
     const head = `[asks] ${ask.id} (${ask.title})`;
