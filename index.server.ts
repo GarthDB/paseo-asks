@@ -269,6 +269,11 @@ export default function contribute(server: PluginServerContext) {
     },
     // The same disposal the UI does, for scripts and terminal use.
     "/act": async (input) => service.act(actOnAsk.input.parse(input)),
+    "/viewing": async (input) => {
+      const { workspaceId, id, viewing } = viewingAsk.input.parse(input);
+      service.setReading(workspaceId, id, viewing);
+      return {};
+    },
     "/refresh": async (input) => service.refresh(refreshAsks.input.parse(input).agentId),
     "/discuss": async (input) => {
       const { workspaceId, id, note } = discussAsk.input.parse(input);
