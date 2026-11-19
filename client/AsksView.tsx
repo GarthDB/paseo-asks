@@ -49,7 +49,8 @@ interface ViewProps {
 }
 
 function UrgencyBadges({ ask, theme }: { ask: Ask; theme: { colors: { statusDanger: string; foregroundMuted: string } } }) {
-  const priority = priorityOf(ask);
+  // A "[P2]" title prefix already says it; don't repeat it as a badge.
+  const priority = ask.priority === undefined && !isUrgent(ask) && /^\s*\[P[0-4]\]/.test(ask.title) ? undefined : priorityOf(ask);
   const blocks = ask.blocks?.length ?? 0;
   if (priority === undefined && !blocks) return null;
   const urgent = isUrgent(ask);
@@ -77,6 +78,12 @@ export function AsksView(props: ViewProps) {
 }
 
 const FILTERS: { id: QueueFilter; label: string; description: string; empty: string }[] = [
+  {
+    id: "blocking",
+    label: "Blocking",
+    description: "P0 or P1 asks, and asks that hold up other work.",
+    empty: "Nothing is blocking work.",
+  },
   {
     id: "needs_you",
     label: "Needs you",
