@@ -48,6 +48,19 @@ export const PrStateSchema = z.object({
 });
 export type PrState = z.infer<typeof PrStateSchema>;
 
+/** An agent's edit held back because the human has the ask open; applied when they tap refresh or close it. */
+export const PendingUpdateSchema = z.object({
+  title: z.string().optional(),
+  body: z.string().optional(),
+  actions: z.array(ActionSchema.omit({ id: true })).optional(),
+  links: z.array(LinkSchema).optional(),
+  status: z.enum(ASK_STATUSES).optional(),
+  priority: z.number().int().min(0).max(4).optional(),
+  blocks: z.array(z.string()).optional(),
+  at: z.string().optional(),
+});
+export type PendingUpdate = z.infer<typeof PendingUpdateSchema>;
+
 export const AskSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
@@ -65,6 +78,8 @@ export const AskSchema = z.object({
   subscribe: z.boolean().optional(),
   /** 0 (blocks running work now) to 4 (whenever). Falls back to a "[P#]" title prefix. */
   priority: z.number().int().min(0).max(4).optional(),
+  /** Held back while the human reads this ask. */
+  pendingUpdate: PendingUpdateSchema.optional(),
   /** What this ask holds up: bead ids, PRs, agents. */
   blocks: z.array(z.string()).optional(),
   /** Raised by the plugin for requested changes the human holds back; its PR is not polled for it. */
@@ -221,6 +236,13 @@ export const discussAsk = defineRpc({
 export const viewingAsk = defineRpc({
   name: "asks.viewing",
   input: z.object({ workspaceId: z.string(), id: z.string(), viewing: z.boolean() }),
+  output: z.object({}),
+});
+
+/** The human taps refresh on an ask whose agent changed it while they read: apply the held update. */
+export const applyPendingAsk = defineRpc({
+  name: "asks.applyPending",
+  input: z.object({ workspaceId: z.string(), id: z.string() }),
   output: z.object({}),
 });
 

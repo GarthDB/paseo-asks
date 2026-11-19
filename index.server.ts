@@ -1,7 +1,7 @@
 import type { PaseoApi } from "@getpaseo/client";
 import * as host from "@getpaseo/plugin/server";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { actOnAsk, discussAsk, listAsks, OPEN_STATUSES, oldestFirst, refreshAsks, viewingAsk } from "./shared/asks";
+import { actOnAsk, discussAsk, listAsks, OPEN_STATUSES, oldestFirst, refreshAsks, viewingAsk, applyPendingAsk } from "./shared/asks";
 import { AgentDirectory, pickCaller } from "./server/agents";
 import { installBridge } from "./server/bridge";
 import { discuss } from "./server/discuss";
@@ -233,6 +233,11 @@ export default function contribute(server: PluginServerContext) {
     service.setReading(workspaceId, id, viewing);
     return {};
   });
+  server.handle(applyPendingAsk, async ({ workspaceId, id }, { paseo: api }) => {
+    capture(api);
+    await service.applyPending(workspaceId, id);
+    return {};
+  });
   server.handle(refreshAsks, ({ agentId }, { paseo: api }) => {
     capture(api);
     return service.refresh(agentId);
@@ -274,6 +279,11 @@ export default function contribute(server: PluginServerContext) {
       service.setReading(workspaceId, id, viewing);
       return {};
     },
+    "/apply-pending": async (input) => {
+      const { workspaceId, id } = applyPendingAsk.input.parse(input);
+      await service.applyPending(workspaceId, id);
+      return {};
+    },
     "/refresh": async (input) => service.refresh(refreshAsks.input.parse(input).agentId),
     "/discuss": async (input) => {
       const { workspaceId, id, note } = discussAsk.input.parse(input);
@@ -284,6 +294,7 @@ export default function contribute(server: PluginServerContext) {
     if (paseo && outbox.pending().length) void outbox.flush();
   }, FLUSH_EVERY_MS);
 
+  const pendingTimer = setInterval(() => void service.sweepPending(), 15_000);
   const prTimer = setInterval(() => void watcher?.refresh(), PR_EVERY_MS);
   // Also the backlog sweep: the first run after start reopens asks that went stale before this existed.
   const reopenStale = () => {
@@ -296,6 +307,7 @@ export default function contribute(server: PluginServerContext) {
   return async () => {
     clearInterval(timer);
     clearInterval(prTimer);
+    clearInterval(pendingTimer);
     clearInterval(staleTimer);
     clearTimeout(firstStale);
     (await listening).close();

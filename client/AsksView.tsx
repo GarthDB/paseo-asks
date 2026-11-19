@@ -6,6 +6,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { Platform, Pressable, Text, View } from "react-native";
 import {
   actOnAsk,
+  applyPendingAsk,
   discussAsk,
   isUrgent,
   listAsks,
@@ -228,8 +229,14 @@ function QueueRow(props: {
             {ask.pr && <PrBadge pr={ask.pr} styles={styles} />}
             {snoozed && <Text style={styles.age}>Snoozed</Text>}
             {ask.orphaned && <Text style={styles.orphaned}>Agent archived</Text>}
+            {ask.pendingUpdate && <Text style={styles.orphaned}>Update waiting</Text>}
           </View>
         </View>
+        {ask.pendingUpdate && (
+          <View style={styles.queueIcon}>
+            <Icon name="RefreshCw" size={16} color={theme.colors.statusWarning} />
+          </View>
+        )}
         <View style={styles.queueIcon}>
           <Icon
             name={expanded ? "ChevronUp" : "ChevronDown"}
@@ -507,6 +514,7 @@ function AskRow(props: {
         </Text>
         {ask.pr && <PrBadge pr={ask.pr} styles={styles} />}
         {ask.orphaned && <Text style={styles.orphaned}>orphaned</Text>}
+        {ask.pendingUpdate && <Icon name="RefreshCw" size={14} color={theme.colors.statusWarning} />}
         <Text style={styles.age}>{age(ask.updatedAt)}</Text>
       </Pressable>
       {expanded && <AskDetail {...props} />}
@@ -517,6 +525,7 @@ function AskRow(props: {
 function AskDetail({
   ask,
   styles,
+  theme,
   openAgent,
   viewingAgentId,
   actionsFirst = false,
@@ -524,6 +533,7 @@ function AskDetail({
 }: {
   ask: Ask;
   styles: Styles;
+  theme: PluginTheme;
   openAgent?: (agentId: string) => void;
   viewingAgentId?: string;
   /** Show the action buttons above the body. */
@@ -577,6 +587,35 @@ function AskDetail({
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
   });
+  const applyHeld = useRpc(applyPendingAsk);
+  const refresh = useMutation({
+    mutationFn: () => applyHeld({ workspaceId: ask.workspaceId, id: ask.id }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["asks"] }),
+    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+  });
+  const held = ask.pendingUpdate;
+  const changes = held
+    ? [
+        held.title !== undefined && `Title: ${held.title}`,
+        held.actions && `Options: ${held.actions.map((a) => a.label).join(" / ")}`,
+        held.priority !== undefined && `Priority: P${held.priority}`,
+        held.blocks && `Blocks: ${held.blocks.join(", ") || "nothing"}`,
+        held.body !== undefined && "Details changed",
+        held.status && `Status: ${held.status}`,
+      ].filter(Boolean)
+    : [];
+  const heldBanner = held && (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Show the agent's update to this ask"
+      disabled={refresh.isPending}
+      onPress={() => refresh.mutate()}
+      style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+    >
+      <Icon name="RefreshCw" size={16} color={theme.colors.statusWarning} />
+      <Text style={styles.orphaned}>{`The agent updated this ask while you were reading. Tap to refresh.${changes.length ? ` ${changes.join(" · ")}` : ""}`}</Text>
+    </Pressable>
+  );
   const press = (action: Action) => {
     if (action.kind === "open" && action.url) return openLink(action.url);
     mutation.mutate({ verb: "action", actionId: action.id });
@@ -599,6 +638,7 @@ function AskDetail({
 
   return (
     <View style={styles.detail}>
+      {heldBanner}
       {actionsFirst && actions}
       {foldBody && ask.body?.trim() ? (
         <Pressable accessibilityRole="button" onPress={() => setBodyOpened(!bodyOpened)}>

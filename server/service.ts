@@ -122,7 +122,29 @@ export class AsksService {
   setReading(workspaceId: string, id: string, viewing: boolean): void {
     const key = `${workspaceId}/${id}`;
     if (viewing) this.reading.set(key, Date.now() + READING_MS);
-    else this.reading.delete(key);
+    else {
+      this.reading.delete(key);
+      void this.applyPending(workspaceId, id).catch(() => {});
+    }
+  }
+
+  /** Apply an agent's held edit now: the human tapped refresh, closed the ask, or stopped reading. */
+  async applyPending(workspaceId: string, id: string): Promise<void> {
+    const ask = this.store.get(workspaceId, id);
+    const pending = ask?.pendingUpdate;
+    if (!ask || !pending) return;
+    this.reading.delete(`${workspaceId}/${id}`);
+    await this.store.update(workspaceId, id, { pendingUpdate: undefined }, { touch: false });
+    const { at: _at, ...patch } = pending;
+    const result = await this.callTool(ask.ownerAgentId, "ask_update", { id, ...patch });
+    if (result.isError) throw new Error(result.text);
+  }
+
+  /** Apply held edits whose reading report lapsed (device slept, app closed). */
+  async sweepPending(): Promise<void> {
+    for (const ask of this.store.list()) {
+      if (ask.pendingUpdate && !this.isReading(ask.workspaceId, ask.id)) await this.applyPending(ask.workspaceId, ask.id).catch(() => {});
+    }
   }
 
   private isReading(workspaceId: string, id: string): boolean {
@@ -144,10 +166,13 @@ export class AsksService {
         case "ask_update": {
           const { id, ...patch } = UpdateInput.parse(args);
           const ask = this.require(workspaceId, id);
-          if (this.isReading(workspaceId, id)) {
-            throw new Error(`${ask.id} is open on the human's screen right now, so it was not changed. Retry in a minute.`);
-          }
           checkActions(patch.actions ?? []);
+          if (this.isReading(workspaceId, id)) {
+            // Held: the human sees a refresh prompt on the ask and applies it, or it applies when they close it.
+            const pendingUpdate = { ...ask.pendingUpdate, ...patch, at: new Date().toISOString() };
+            await this.store.update(workspaceId, id, { pendingUpdate }, { touch: false });
+            return { text: `${ask.id} is open on the human's screen, so your change is held. They will see an update prompt, or it applies when they close the ask. Do not resend it.` };
+          }
           if (patch.title !== undefined || patch.actions) {
             checkNotBundled(patch.title ?? ask.title, (patch.actions ?? ask.actions).map((action) => action.label));
           }
