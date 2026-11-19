@@ -128,6 +128,9 @@ export default function contribute(server: PluginServerContext) {
     capture(api);
     if (request.workspaceId && !helpers.has(request.agentId))
       agents.remember(request.agentId, request.workspaceId);
+    // Local patch: agents created before install get the tools whenever their session reopens.
+    if (helpers.has(request.agentId)) return;
+    return { ...request, mcpServers: { ...request.mcpServers, asks: mcp } };
   });
   server.on("agent.created", ({ agent }, { paseo: api }) => {
     capture(api);
