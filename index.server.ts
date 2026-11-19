@@ -116,20 +116,12 @@ export default function contribute(server: PluginServerContext) {
   const helpers = new Set<string>();
   const classifierFor = paseoClassifier(requirePaseo, helpers);
 
-  server.before("agent.create", ({ request }, { paseo: api }) => {
-    capture(api);
-    if (request.config.systemPrompt === CLASSIFIER_PROMPT) return request;
-    return {
-      ...request,
-      config: { ...request.config, mcpServers: { ...request.config.mcpServers, asks: mcp } },
-    };
-  });
   server.before("agent.session_open", ({ request }, { paseo: api }) => {
     capture(api);
     if (request.workspaceId && !helpers.has(request.agentId))
       agents.remember(request.agentId, request.workspaceId);
-    // Local patch: agents created before install get the tools whenever their session reopens.
-    if (helpers.has(request.agentId)) return;
+    // Local patch: attach at launch only (not saved), so Paseo 0.16.2 sees no collision with saved config.
+    if (helpers.has(request.agentId) || request.mcpServers?.asks) return;
     return { ...request, mcpServers: { ...request.mcpServers, asks: mcp } };
   });
   server.on("agent.created", ({ agent }, { paseo: api }) => {
