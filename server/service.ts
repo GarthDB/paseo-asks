@@ -47,6 +47,8 @@ const CreateInput = z.object({
   actions: z.array(ActionInput).max(8).default([]),
   links: z.array(LinkInput).default([]),
   subscribe: z.boolean().optional(),
+  priority: z.number().int().min(0).max(4).optional(),
+  blocks: z.array(z.string().min(1).max(100)).max(20).optional(),
 });
 const UpdateInput = z.object({
   id: z.string(),
@@ -56,6 +58,8 @@ const UpdateInput = z.object({
   links: z.array(LinkInput).optional(),
   status: z.enum(ASK_STATUSES).optional(),
   subscribe: z.boolean().optional(),
+  priority: z.number().int().min(0).max(4).optional(),
+  blocks: z.array(z.string().min(1).max(100)).max(20).optional(),
 });
 const ResolveInput = z.object({ id: z.string(), actionId: z.string().optional(), note: z.string().optional() });
 const ListInput = z.object({
@@ -66,12 +70,12 @@ const ListInput = z.object({
 export const TOOLS = [
   {
     name: "ask_create",
-    description: "Record something you need from the human (review, decision, approval, manual step, answer). Returns its id, e.g. A3.",
+    description: "Record something you need from the human (review, decision, approval, manual step, answer). Returns its id, e.g. A3. Optional priority (0 = blocks running work now .. 4 = whenever) and blocks (list of bead ids / PRs it holds up).",
     inputSchema: z.toJSONSchema(CreateInput, { io: "input" }),
   },
   {
     name: "ask_update",
-    description: "Change an ask you created: facts, options, links, or status (open, in_progress, done, dropped).",
+    description: "Change an ask you created: facts, options, links, priority, blocks (pass [] to clear), or status (open, in_progress, done, dropped).",
     inputSchema: z.toJSONSchema(UpdateInput, { io: "input" }),
   },
   {
@@ -320,7 +324,8 @@ function checkActions(actions: z.output<typeof ActionInput>[]): void {
 }
 
 function summary(ask: Ask): string {
-  return `${ask.id} [${ask.status}] ${ask.kind}: ${ask.title}`;
+  const meta = [ask.priority !== undefined ? `P${ask.priority}` : "", ask.blocks?.length ? `blocks ${ask.blocks.join(", ")}` : ""].filter(Boolean).join("; ");
+  return `${ask.id} [${ask.status}${meta ? `; ${meta}` : ""}] ${ask.kind}: ${ask.title}`;
 }
 
 function render(ask: Ask): ToolResult {

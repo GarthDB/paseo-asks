@@ -7,7 +7,9 @@ import { Platform, Pressable, Text, View } from "react-native";
 import {
   actOnAsk,
   discussAsk,
+  isUrgent,
   listAsks,
+  priorityOf,
   prPreviewOf,
   refreshAsks,
   type Action,
@@ -42,6 +44,21 @@ interface ViewProps {
   /** Absent on the global screen: every workspace on this host. */
   workspaceId?: string;
   openAgent?: (agentId: string) => void;
+}
+
+function UrgencyBadges({ ask, theme }: { ask: Ask; theme: { colors: { statusDanger: string; foregroundMuted: string } } }) {
+  const priority = priorityOf(ask);
+  const blocks = ask.blocks?.length ?? 0;
+  if (priority === undefined && !blocks) return null;
+  const urgent = isUrgent(ask);
+  const color = urgent ? theme.colors.statusDanger : theme.colors.foregroundMuted;
+  const style = { color, fontSize: 11, fontWeight: "700" as const };
+  return (
+    <>
+      {priority !== undefined && <Text style={style}>{`P${priority}`}</Text>}
+      {blocks > 0 && <Text style={style}>{`Blocks ${ask.blocks!.join(", ")}`}</Text>}
+    </>
+  );
 }
 
 export function useAsks(workspaceId?: string, includeClosed = false) {
@@ -192,6 +209,7 @@ function QueueRow(props: {
               {workspaceName}
             </Text>
             <Text style={styles.id}>{ask.id}</Text>
+            <UrgencyBadges ask={ask} theme={theme} />
             <Text style={styles.age}>{age(ask.updatedAt)}</Text>
             {ask.pr && <PrBadge pr={ask.pr} styles={styles} />}
             {snoozed && <Text style={styles.age}>Snoozed</Text>}
@@ -469,6 +487,7 @@ function AskRow(props: {
       >
         <Icon name={KIND_ICONS[ask.kind]} size={16} color={theme.colors.foregroundMuted} />
         <Text style={styles.id}>{ask.id}</Text>
+        <UrgencyBadges ask={ask} theme={theme} />
         <Text style={styles.title} numberOfLines={expanded ? undefined : 1}>
           {ask.title}
         </Text>

@@ -63,6 +63,10 @@ export const AskSchema = z.object({
   orphaned: z.boolean().optional(),
   /** Tell the owner when the linked PR changes (merged, closed, checks, review). */
   subscribe: z.boolean().optional(),
+  /** 0 (blocks running work now) to 4 (whenever). Falls back to a "[P#]" title prefix. */
+  priority: z.number().int().min(0).max(4).optional(),
+  /** What this ask holds up: bead ids, PRs, agents. */
+  blocks: z.array(z.string()).optional(),
   /** Raised by the plugin for requested changes the human holds back; its PR is not polled for it. */
   heldReview: z.boolean().optional(),
   /** Live state of the first GitHub PR in links, refreshed by the plugin. */
@@ -108,12 +112,23 @@ export function waitingByWorkspace(
   return new Map([...result].map(([id, { count, newestId }]) => [id, { count, newestId }]));
 }
 
-/** A title starting "[P1]" to "[P4]" ranks the ask; unranked asks sort after ranked ones. */
-const rankOf = (ask: { title?: string }) => Number(ask.title?.match(/^\s*\[P([0-4])\]/)?.[1] ?? 9);
+type Rankable = Pick<Ask, "createdAt"> & { title?: string; priority?: number; blocks?: string[] };
 
-/** Asks wait in a queue: lowest [P#] first, then the one waiting longest. Updates to anything but the title don't move an ask. */
-export function oldestFirst(a: Pick<Ask, "createdAt"> & { title?: string }, b: Pick<Ask, "createdAt"> & { title?: string }): number {
-  return rankOf(a) - rankOf(b) || a.createdAt.localeCompare(b.createdAt);
+/** The priority field, else a "[P0]".."[P4]" title prefix, else undefined (sorts last). */
+export function priorityOf(ask: Pick<Rankable, "title" | "priority">): number | undefined {
+  if (ask.priority !== undefined) return ask.priority;
+  const prefix = ask.title?.match(/^\s*\[P([0-4])\]/)?.[1];
+  return prefix === undefined ? undefined : Number(prefix);
+}
+
+/** Urgent: P0 or P1, or it blocks something. Drives the red badges. */
+export function isUrgent(ask: Rankable): boolean {
+  return (priorityOf(ask) ?? 9) <= 1 || (ask.blocks?.length ?? 0) > 0;
+}
+
+/** Asks wait in a queue: lowest priority number first, then the one waiting longest. */
+export function oldestFirst(a: Rankable, b: Rankable): number {
+  return (priorityOf(a) ?? 9) - (priorityOf(b) ?? 9) || a.createdAt.localeCompare(b.createdAt);
 }
 
 /** One waiting ask as the host's Overview lists it. */

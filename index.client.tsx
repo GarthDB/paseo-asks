@@ -8,15 +8,15 @@ import type {
   PluginTimelineItemProps,
   PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
-import { useEffect } from "react";
+import { SidebarRow, WorkspaceRowBadge } from "@getpaseo/plugin/client/ui";
+import { useEffect, type ReactNode } from "react";
 import { Text } from "react-native";
 import { AsksMessage } from "./client/AsksMessage";
 import { inboxReview, OpenPrContext } from "./client/inbox";
 import { AgentAsks, AskCard, AsksView, POLL_MS, useAsks, WorkspaceAskEntry } from "./client/AsksView";
 import { SettingsScreen } from "./client/SettingsScreen";
 import { observeSnoozedWorkspaces, snoozedWorkspaceIds, useSnoozedWorkspaceIds } from "./client/snoozed";
-import { listAsks, waitingByWorkspace, waitingCount, workspaceAsks } from "./shared/asks";
+import { awaitsYou, isUrgent, listAsks, waitingByWorkspace, waitingCount, workspaceAsks } from "./shared/asks";
 import { createWorkspaceSummaries, type SummaryEntryProps } from "./client/summary";
 import { ASKS_MESSAGE, AsksMessageSchema, parseAsksMessage, type AsksMessage as AsksMessageData } from "./shared/messages";
 import { ASK_CARD, AskCardSchema, askCardFor, type AskCard as AskCardData } from "./shared/timeline";
@@ -92,14 +92,24 @@ function SidebarItem({ theme, currentScreen, openScreen }: PluginSidebarItemProp
   const asks = useAsks();
   const snoozed = useSnoozedWorkspaceIds();
   const waiting = waitingCount(asks.data?.asks ?? [], snoozed);
+  const urgent = (asks.data?.asks ?? []).some((ask) => awaitsYou(ask) && !snoozed.has(ask.workspaceId) && isUrgent(ask));
   return (
     <SidebarRow
       icon="MessageCircleQuestionMark"
       active={currentScreen?.screenId === "asks"}
       onPress={() => openScreen({ screenId: "asks" })}
-      trailing={waiting > 0 ? <Text style={{ color: attentionColor(theme), fontSize: 12, fontWeight: "600" }}>{waiting}</Text> : undefined}
+      trailing={waiting > 0 ? <Text style={{ color: urgent ? theme.colors.statusDanger : attentionColor(theme), fontSize: 12, fontWeight: "700" }}>{waiting}</Text> : undefined}
     />
   );
+}
+
+/** A danger badge under a workspace that has an urgent ask waiting on you. */
+function UrgentBadge({ workspaceId }: { workspaceId: string }) {
+  const asks = useAsks(workspaceId);
+  const snoozed = useSnoozedWorkspaceIds();
+  const urgent = (asks.data?.asks ?? []).filter((ask) => awaitsYou(ask) && isUrgent(ask));
+  if (!urgent.length || snoozed.has(workspaceId)) return null;
+  return <WorkspaceRowBadge icon="CircleAlert" label={`${urgent.length} urgent`} tone="danger" />;
 }
 
 function TimelineCard(props: PluginTimelineItemProps<AskCardData>) {
@@ -232,6 +242,11 @@ export default function contribute(client: PluginClientContext) {
   client.addScreen({ id: "asks", title: "Asks", Component: GlobalScreen });
   client.addSettingsScreen({ id: "asks", title: "Asks", icon: "MessageCircleQuestionMark", Component: SettingsScreen });
   client.addSidebarHeaderItem({ id: "asks", title: "Asks", Component: SidebarItem });
+  // Apps older than this API have no addWorkspaceRowBadgeItem.
+  const withBadges = client as typeof client & {
+    addWorkspaceRowBadgeItem?: (item: { id: string; title: string; icon: string; Component: (props: { workspaceId: string }) => ReactNode }) => () => void;
+  };
+  const stopBadge = withBadges.addWorkspaceRowBadgeItem?.({ id: "urgent-asks", title: "Urgent asks", icon: "CircleAlert", Component: UrgentBadge });
   client.addCommandCenterItem({
     id: "open-asks",
     title: "Open asks for this workspace",
@@ -272,6 +287,7 @@ export default function contribute(client: PluginClientContext) {
   const stopSnoozed = observeSnoozedWorkspaces(client, "asks");
   return () => {
     stopPills();
+    stopBadge?.();
     stopSnoozed();
   };
 }
