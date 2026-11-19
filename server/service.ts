@@ -101,6 +101,8 @@ export interface ToolResult {
 export const BACKGROUND_SKIP =
   "Skipped: this workspace runs in the background (an automated run hidden from the sidebar), so nobody reads asks here. Put what you have in your final reply. Asks work again once the human opens this chat.";
 
+const READING_MS = 30_000;
+
 export class AsksService {
   constructor(
     private readonly store: AskStore,
@@ -114,6 +116,22 @@ export class AsksService {
     private readonly isBackground: (workspaceId: string) => Promise<boolean> = async () => false,
   ) {}
 
+  private readonly reading = new Map<string, number>();
+
+  /** The human reported an ask open; the report lapses after READING_MS unless refreshed. */
+  setReading(workspaceId: string, id: string, viewing: boolean): void {
+    const key = `${workspaceId}/${id}`;
+    if (viewing) this.reading.set(key, Date.now() + READING_MS);
+    else this.reading.delete(key);
+  }
+
+  private isReading(workspaceId: string, id: string): boolean {
+    const key = `${workspaceId}/${id}`;
+    const until = this.reading.get(key);
+    if (until !== undefined && until <= Date.now()) this.reading.delete(key);
+    return (this.reading.get(key) ?? 0) > Date.now();
+  }
+
   async callTool(agentId: string | null, name: string, args: unknown): Promise<ToolResult> {
     try {
       if (!agentId) throw new Error("PASEO_AGENT_ID is not set for this agent, so the ask has no owner");
@@ -126,6 +144,9 @@ export class AsksService {
         case "ask_update": {
           const { id, ...patch } = UpdateInput.parse(args);
           const ask = this.require(workspaceId, id);
+          if (this.isReading(workspaceId, id)) {
+            throw new Error(`${ask.id} is open on the human's screen right now, so it was not changed. Retry in a minute.`);
+          }
           checkActions(patch.actions ?? []);
           if (patch.title !== undefined || patch.actions) {
             checkNotBundled(patch.title ?? ask.title, (patch.actions ?? ask.actions).map((action) => action.label));
@@ -163,7 +184,7 @@ export class AsksService {
             .list(workspaceId)
             .filter((ask) => status === "all" || OPEN_STATUSES.includes(ask.status))
             .filter((ask) => scope === "workspace" || ask.ownerAgentId === agentId);
-          return { text: asks.length ? asks.map(summary).join("\n") : "No asks." };
+          return { text: asks.length ? asks.map((ask) => summary(ask) + (this.isReading(workspaceId, ask.id) ? " [being read]" : "")).join("\n") : "No asks." };
         }
         default:
           throw new Error(`Unknown tool ${name}`);

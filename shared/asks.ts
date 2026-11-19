@@ -217,6 +217,13 @@ export const discussAsk = defineRpc({
   output: z.object({ agentId: z.string(), created: z.boolean() }),
 });
 
+/** The human has this ask open (viewing: true), refreshed while it stays open, or closed it (false). */
+export const viewingAsk = defineRpc({
+  name: "asks.viewing",
+  input: z.object({ workspaceId: z.string(), id: z.string(), viewing: z.boolean() }),
+  output: z.object({}),
+});
+
 /** Ask an agent to bring its asks up to date. Sent now if it is idle or can take a steer, otherwise when its turn ends. */
 export const refreshAsks = defineRpc({
   name: "asks.refresh",

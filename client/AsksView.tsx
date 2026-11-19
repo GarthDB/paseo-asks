@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useAgent, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import {
   actOnAsk,
@@ -12,6 +12,7 @@ import {
   priorityOf,
   prPreviewOf,
   refreshAsks,
+  viewingAsk,
   type Action,
   type Ask,
   type Deployment,
@@ -531,6 +532,19 @@ function AskDetail({
   foldBody?: boolean;
 }) {
   const act = useRpc(actOnAsk);
+  const report = useRpc(viewingAsk);
+  // Tell the plugin this ask is open so its agent doesn't edit it under the human's finger.
+  // Chat cards (actionsFirst) start expanded without anyone reading them, so they don't count.
+  useEffect(() => {
+    if (ask.status !== "open" || actionsFirst) return;
+    const send = (viewing: boolean) => void report({ workspaceId: ask.workspaceId, id: ask.id, viewing }).catch(() => {});
+    send(true);
+    const timer = setInterval(() => send(true), 10_000);
+    return () => {
+      clearInterval(timer);
+      send(false);
+    };
+  }, [ask.workspaceId, ask.id, ask.status, actionsFirst]);
   const openPr = useContext(OpenPrContext);
   const queryClient = useQueryClient();
   const toast = useToast();

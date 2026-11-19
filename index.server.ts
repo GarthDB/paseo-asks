@@ -1,7 +1,7 @@
 import type { PaseoApi } from "@getpaseo/client";
 import * as host from "@getpaseo/plugin/server";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { actOnAsk, discussAsk, listAsks, OPEN_STATUSES, oldestFirst, refreshAsks } from "./shared/asks";
+import { actOnAsk, discussAsk, listAsks, OPEN_STATUSES, oldestFirst, refreshAsks, viewingAsk } from "./shared/asks";
 import { AgentDirectory, pickCaller } from "./server/agents";
 import { installBridge } from "./server/bridge";
 import { discuss } from "./server/discuss";
@@ -227,6 +227,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(actOnAsk, (input, { paseo: api }) => {
     capture(api);
     return service.act(input);
+  });
+  server.handle(viewingAsk, ({ workspaceId, id, viewing }, { paseo: api }) => {
+    capture(api);
+    service.setReading(workspaceId, id, viewing);
+    return {};
   });
   server.handle(refreshAsks, ({ agentId }, { paseo: api }) => {
     capture(api);
