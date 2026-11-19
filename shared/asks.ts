@@ -108,9 +108,12 @@ export function waitingByWorkspace(
   return new Map([...result].map(([id, { count, newestId }]) => [id, { count, newestId }]));
 }
 
-/** Asks wait in a queue: the one waiting longest comes first, and updates don't move an ask. */
-export function oldestFirst(a: Pick<Ask, "createdAt">, b: Pick<Ask, "createdAt">): number {
-  return a.createdAt.localeCompare(b.createdAt);
+/** A title starting "[P1]" to "[P4]" ranks the ask; unranked asks sort after ranked ones. */
+const rankOf = (ask: { title?: string }) => Number(ask.title?.match(/^\s*\[P([0-4])\]/)?.[1] ?? 9);
+
+/** Asks wait in a queue: lowest [P#] first, then the one waiting longest. Updates to anything but the title don't move an ask. */
+export function oldestFirst(a: Pick<Ask, "createdAt"> & { title?: string }, b: Pick<Ask, "createdAt"> & { title?: string }): number {
+  return rankOf(a) - rankOf(b) || a.createdAt.localeCompare(b.createdAt);
 }
 
 /** One waiting ask as the host's Overview lists it. */

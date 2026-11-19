@@ -1,5 +1,6 @@
 import type { PaseoApi } from "@getpaseo/client";
-import { latestTurn, type PluginServerContext } from "@getpaseo/plugin/server";
+import * as host from "@getpaseo/plugin/server";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { actOnAsk, discussAsk, listAsks, OPEN_STATUSES, oldestFirst, refreshAsks } from "./shared/asks";
 import { AgentDirectory, pickCaller } from "./server/agents";
 import { installBridge } from "./server/bridge";
@@ -18,6 +19,15 @@ import { attentionForOpenAsks } from "./server/schedule-attention";
 import { PrWatcher } from "./server/watcher";
 import { activeWorkspaces, isBackground } from "./server/workspaces";
 import { displaySettings, reviewSettings } from "./shared/settings";
+
+// Stock Paseo has no latestTurn (FSH hosts do); fall back to the tail of the timeline from the last user message.
+const turnOf: typeof host.latestTurn = async (timeline) => {
+  if (typeof host.latestTurn === "function") return host.latestTurn(timeline);
+  const { entries } = await timeline.refetch({ direction: "tail", limit: 200 });
+  const items = entries.map((entry) => entry.item);
+  const last = items.map((item) => item.type).lastIndexOf("user_message");
+  return items.slice(Math.max(last, 0));
+};
 
 const FLUSH_EVERY_MS = 20_000;
 const PR_EVERY_MS = 120_000;
@@ -127,7 +137,7 @@ export default function contribute(server: PluginServerContext) {
     capture(api);
     if (helpers.has(agent.id)) return;
     void outbox.flush(agent.id);
-    const timeline = await latestTurn(api.agents.ref(agent.id).timeline);
+    const timeline = await turnOf(api.agents.ref(agent.id).timeline);
     lastOutputs.record(agent.id, timeline);
     // Agents sometimes ask in chat and skip ask_create; one reminder per such turn. Side chats talk to the human directly.
     const sideChat = store
