@@ -241,7 +241,7 @@ export const viewingAsk = defineRpc({
 
 /** The human taps refresh on an ask whose agent changed it while they read: apply the held update. */
 export const applyPendingAsk = defineRpc({
-  name: "asks.applyPending",
+  name: "asks.apply_pending",
   input: z.object({ workspaceId: z.string(), id: z.string() }),
   output: z.object({}),
 });
