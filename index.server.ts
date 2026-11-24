@@ -16,6 +16,7 @@ import { isAsksPermission } from "./server/permissions";
 import { AsksService, instructions, TOOLS } from "./server/service";
 import { AskStore } from "./server/store";
 import { attentionForOpenAsks } from "./server/schedule-attention";
+import { isWorker } from "./server/workers";
 import { PrWatcher } from "./server/watcher";
 import { activeWorkspaces, isBackground } from "./server/workspaces";
 import { displaySettings, reviewSettings } from "./shared/settings";
@@ -121,7 +122,7 @@ export default function contribute(server: PluginServerContext) {
     if (request.workspaceId && !helpers.has(request.agentId))
       agents.remember(request.agentId, request.workspaceId);
     // Local patch: attach at launch only (not saved), so Paseo 0.16.2 sees no collision with saved config.
-    if (helpers.has(request.agentId) || request.mcpServers?.asks) return;
+    if (helpers.has(request.agentId) || isWorker(request.labels) || request.mcpServers?.asks) return;
     return { ...request, mcpServers: { ...request.mcpServers, asks: mcp } };
   });
   server.on("agent.created", ({ agent }, { paseo: api }) => {

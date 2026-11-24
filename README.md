@@ -43,6 +43,10 @@ agent ──stdio MCP──▶ bridge.mjs ──HTTP 127.0.0.1──▶ plugin s
 - Answers are written to an on-disk outbox first. On providers that take a steer (Claude, Codex, OpenCode, Pi), they join the agent's running turn right away. On others they wait until the turn ends, because a prompt sent mid-turn would interrupt it. Several answers are batched into one message. A plugin restart loses nothing.
 - If the agent that raised an ask is archived, the ask is marked *orphaned*: you can still close it, and nobody is notified.
 
+## Workers get no asks
+
+Agents labelled `role=worker` do not get the asks MCP server, so they cannot file asks (a prompt rule did not stop that). Create them with that label, e.g. `paseo_create_agent` with `labels: {role: "worker"}`. Every other agent keeps the tools. The server is attached at `agent.session_open` (the only hook that sees labels), so the rule also covers resumed agents. Constant: `WORKER_LABEL` in `server/workers.ts`. To check, start one labelled and one unlabelled agent and ask each to list its tools containing "asks"; only the unlabelled one has them. Agents created before this change have the server saved in their config and keep it.
+
 ## Install
 
 Paseo 0.12 or newer, with plugins enabled on the daemon. `gh`, if installed in `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin`, adds live PR status.
