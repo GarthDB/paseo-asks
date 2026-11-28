@@ -10,17 +10,32 @@ import { readFileSync } from "node:fs";
 const dir = process.env.PASEO_ASKS_DIR;
 const agentId = process.env.PASEO_AGENT_ID ?? null;
 const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A reload or daemon restart briefly leaves no listener (or a new port/token): re-read server.json and retry.
 async function call(path, body) {
-  const { port, token } = JSON.parse(readFileSync(dir + "/server.json", "utf8"));
-  const res = await fetch("http://127.0.0.1:" + port + path, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer " + token },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error ?? res.statusText);
-  return json;
+  let last;
+  for (let i = 0; i < 20; i++) {
+    try {
+      const { port, token } = JSON.parse(readFileSync(dir + "/server.json", "utf8"));
+      const res = await fetch("http://127.0.0.1:" + port + path, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + token },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      if (res.status === 401) { last = new Error(json.error ?? "unauthorized"); await sleep(500); continue; }
+      if (!res.ok) throw Object.assign(new Error(json.error ?? res.statusText), { final: true });
+      return json;
+    } catch (e) {
+      if (e.final) throw e;
+      last = e;
+      await sleep(500);
+    }
+  }
+  throw last;
 }
+// Cached so a listener outage never turns tools/list into an error that makes the provider drop the tools.
+let toolsCache;
 async function handle(m) {
   if (m.id === undefined) return;
   try {
@@ -34,7 +49,7 @@ async function handle(m) {
       } });
     }
     if (m.method === "ping") return send({ jsonrpc: "2.0", id: m.id, result: {} });
-    if (m.method === "tools/list") return send({ jsonrpc: "2.0", id: m.id, result: await call("/tools", {}) });
+    if (m.method === "tools/list") return send({ jsonrpc: "2.0", id: m.id, result: toolsCache = await call("/tools", {}).catch((e) => { if (toolsCache) return toolsCache; throw e; }) });
     if (m.method === "tools/call") {
       const r = await call("/call", { agentId, cwd: process.cwd(), name: m.params.name, arguments: m.params.arguments ?? {} });
       return send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: r.text }], isError: Boolean(r.isError) } });

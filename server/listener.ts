@@ -1,12 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Route = (body: any) => Promise<unknown>;
 
 export async function listen(dir: string, routes: Record<string, Route>): Promise<Server> {
-  const token = randomBytes(24).toString("hex");
+  // Reuse the previous port and token when the port is free, so a reload doesn't strand running bridges.
+  let prev: { port?: number; token?: string } = {};
+  try {
+    prev = JSON.parse(readFileSync(join(dir, "server.json"), "utf8"));
+  } catch {}
+  const token = typeof prev.token === "string" && prev.token ? prev.token : randomBytes(24).toString("hex");
   const server = createServer(async (req, res) => {
     const reply = (status: number, value: unknown) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -23,7 +28,15 @@ export async function listen(dir: string, routes: Record<string, Route>): Promis
       reply(500, { error: error instanceof Error ? error.message : String(error) });
     }
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const bind = (port: number) =>
+    new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "127.0.0.1", () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+  await bind(prev.port ?? 0).catch(() => bind(0));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("listener has no port");
   writeFileSync(join(dir, "server.json"), JSON.stringify({ port: address.port, token, pid: process.pid }), { mode: 0o600 });
